@@ -67,8 +67,10 @@ def processes(*, paths=False):
         return [p for entry in os.scandir("/proc") if entry.name.isdecimal()
                 if (p := linux_process(int(entry.name), paths=paths)) and p.state != "Z"]
     command = ["ps", "-axww", "-o", "pid=,pgid=,rss=,state=,lstart=,comm="]
+    # A detached wrapper checks its own process group for surviving children.
+    # Keep the ps probe outside that group so it never counts itself as a child.
     result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=4, check=True,
-                            env={**os.environ, "LC_ALL": "C"})
+                            start_new_session=True, env={**os.environ, "LC_ALL": "C"})
     rows = []
     for line in result.stdout.splitlines():
         row = _parse_ps_line(line, include_zombies=False)

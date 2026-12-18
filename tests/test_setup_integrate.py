@@ -315,7 +315,9 @@ class TestClaude(Base):
             rc, out = self.go("claude")
             self.assertEqual(rc, 0, out)
             s = json.loads(self.read(self.ctx.claude_settings))
-            self.assertEqual(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], str(new_cli / "bouncer-hook"))
+            command = s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            (executable,) = integrate._parse_hook_argv(command)
+            self.assertEqual(pathlib.Path(executable), new_cli / "bouncer-hook")
             rc, out = self.go("claude", "--uninstall")
             self.assertEqual(rc, 0, out)
             self.assertNotIn("hooks", json.loads(self.read(self.ctx.claude_settings)))
