@@ -1,0 +1,227 @@
+# Bouncer configuration: the annotated reference.
+# `bouncer init` writes a smaller version of this from your hardware. The broker reads the file at start and on
+# `bouncer reload` (or SIGHUP on POSIX). A broken file keeps the last good copy running and shows the error in
+# `bouncer status`.
+#
+# Location: $BOUNCER_CONFIG, else
+#   Linux   ~/.config/bouncer/bouncer.toml
+#   macOS   ~/Library/Application Support/bouncer/bouncer.toml
+#   Windows %APPDATA%\bouncer\bouncer.toml
+
+[broker]
+# "auto": a unix socket on Linux/macOS, 127.0.0.1:47810 + token on Windows.
+# Or "unix:/path/to/bouncer.sock" / "tcp:127.0.0.1:47810".
+listen = "auto"
+timezone = "local"            # display zone for times: "local" or an IANA name like "Europe/Berlin"
+history_days = 30             # finished leases and events older than this are pruned (done events kept a year)
+metrics_days = 7
+
+[web]
+port = 47811                  # bouncer web / bouncer gui (127.0.0.1 only)
+actions = true                # cancel / stop / priority / hold from the GUI
+
+[mcp]
+allow_holds = false           # holds are human controls; agents get read + submit + cancel their own jobs
+
+# ---- machines -------------------------------------------------------------------------------------------------
+# Exactly one machine has type = "local": the machine the broker runs on. Name it whatever you like.
+
+[machines.workstation]
+type = "local"
+mem_reserve_gb = 8            # capacity = RAM (Windows: commit limit) minus this; keeps the desktop usable
+cpu = 12                      # cores leases may reserve ("75%" also works)
+cpu_burst = 14                # elastic kinds may burst to this while the desktop is quiet (load < burst_load_max)
+cpu_floor = 8                 # ... and are squeezed toward this under desktop load (load > throttle_load_min)
+burst_load_max = 2.0
+throttle_load_min = 10.0
+gpus = "auto"                 # "auto" = every GPU nvidia-smi reports, named gpu0, gpu1, ...; or a list ["gpu0"]
+vram_margin_gb = 0.5
+psi_mem_some_max = 25.0       # Linux: gate new launches while memory pressure (PSI avg10 %) is above these
+psi_mem_full_max = 10.0
+nice = 10                     # foreground jobs run niced (POSIX) / below-normal priority (Windows)
+
+[machines.workstation.disk_gates]   # new launches wait while free GB is below these
+"/" = 20
+
+[machines.workstation.slots]        # named singletons/counters that kinds and --slot can take
+heavy = 2
+
+# Pause leases while you game (any OS). Off unless present.
+[machines.workstation.pause_on]
+processes = ["eldenring*", "cs2*"]  # executable basenames, case-insensitive, trailing * = prefix
+steam = true                        # any running Steam game (Windows registry; Linux/macOS: steamapps/common)
+steam_ignore_appids = [0, 480, 431960]
+steam_exclude_dirs = ["wallpaper_engine"]
+quiet_min = 20                      # no game for this long before anything resumes
+escalate_min = 10                   # suspended jobs are stopped (and later relaunched) after this long ...
+escalate_mem_free_gb = 8            # ... or at once when free memory drops under this
+
+# Unmanaged processes that occupy slots (e.g. an editor you opened yourself).
+[[machines.workstation.occupy]]
+process = "blender"
+slots = ["heavy"]
+
+# A remote node over SSH. Install bouncer there and run `bouncer service install --node`.
+[machines.gpu-box]
+type = "ssh"
+host = "gpu-box"                    # anything `ssh` accepts (an alias from ~/.ssh/config is best)
+ssh_args = []
+bouncer_cmd = "bouncer"             # how to run bouncer there; e.g. "py -m bouncer" on Windows
+wake_cmd = ""                       # optional: run when work is queued and the node has been unreachable a while
+mem_reserve_gb = 6
+gpus = ["gpu0", "gpu1"]
+[machines.gpu-box.gpu_vram_gb]
+gpu0 = 8
+gpu1 = 16
+[machines.gpu-box.slots]
+heavy = 2
+editor = 1
+[machines.gpu-box.disk_gates]
+"C:" = 20
+"D:" = 30
+[[machines.gpu-box.occupy]]
+process = "UnrealEditor*"
+slots = ["editor", "heavy"]
+[[machines.gpu-box.occupy]]
+lockfile = "Temp/UnityLockfile"     # a worktree with this file locked by an unmanaged process counts as taken
+
+# ---- model lanes and usage limits -----------------------------------------------------------------------------
+[lanes]                       # concurrent model-agent jobs across all machines
+claude = 1
+codex = 2
+
+[usage]
+claude_resume_margin_min = 2  # grant no claude lane until the limit reset + this
+unparsed_limit_block_min = 60
+codex_primary_block_pct = 95
+codex_secondary_block_pct = 100
+claude_cmd = "claude"
+codex_cmd = "codex"
+
+# ---- time windows that block new launches (running jobs keep running) ------------------------------------------
+[windows.nightly-backup]
+machine = "gpu-box"
+start = "01:50"
+end = "02:25"
+
+# ---- scheduler ------------------------------------------------------------------------------------------------
+[sched]
+aging_minutes = 10            # +1 effective priority per this many minutes queued
+aging_cap = 30
+peak_samples = 10             # learned peak = weighted p90 of the last N runs x peak_mult (per machine/kind/signature)
+peak_min_samples = 3
+peak_mult = 1.1
+peak_halflife_days = 7
+peak_max_age_days = 14
+peak_down_min_samples = 6
+dur_samples = 12
+dur_min_samples = 3
+dur_mult = 1.15
+generic_kinds = ["script", "python"]
+default_est_min = 60
+heartbeat_timeout_s = 90      # foreground jobs: missed heartbeats before a lease is lost
+
+[sync]
+interval_s = 15
+active_interval_s = 4
+busy_interval_s = 6
+node_stale_s = 60
+wake_after_s = 180
+wake_every_s = 600
+
+# ---- the Claude Code hook ----------------------------------------------------------------------------------------
+[hook]
+# Commands the hook turns away unless they run through `bouncer run`/`bouncer submit` or start with BOUNCER_OK=1.
+# A word is a program basename (".exe" optional, trailing * = prefix); two words match the program plus its first
+# non-option argument; "make -j*" matches an option.
+heavy = ["cargo build", "cargo test", "cargo check", "cargo clippy", "cargo run", "cargo bench", "cargo nextest",
+         "cargo xtask", "ninja", "make -j*", "cmake --build", "go build", "go test", "gradle*", "./gradlew*",
+         "blender -b", "blender --background", "ffmpeg", "bazel build", "bazel test", "msbuild", "dotnet build",
+         "dotnet test"]
+# ssh to a node host with one of these as the remote program is also turned away (use bouncer submit).
+remote_heavy = ["blender", "UnrealEditor*", "Unity", "houdini*", "hython", "cargo build", "cargo test", "ffmpeg"]
+extra_hosts = []              # node hosts are added automatically from [machines.*].host
+[hook.suggest_kind]           # program -> kind named in the deny message
+cargo = "build"
+ninja = "build"
+make = "build"
+cmake = "build"
+go = "build"
+ffmpeg = "ffmpeg"
+blender = "render-gpu"
+
+# ---- integrations ------------------------------------------------------------------------------------------------
+[integrations.t3]
+notify = true                 # detached jobs submitted from a T3 Code thread wake that thread when they end
+cli = ""                      # path to `t3`; default: $T3CODE_CLI_PATH at submit time, then PATH
+
+# ---- kinds: defaults per job class (flags override each) ----------------------------------------------------------
+# machine ("local" = the local machine whatever its name, a machine name, or "auto"), prio (0-100, higher first),
+# est_min, mem_gb, cpu, cpu_min (elastic packing floor), gpu ("any" or a name), vram_gb, vram_share, slots.
+
+[kinds.build]
+machine = "local"
+mem_gb = 6
+cpu = 4
+cpu_min = 2
+prio = 50
+est_min = 15
+
+[kinds.build-light]
+machine = "local"
+mem_gb = 3
+cpu = 2
+prio = 55
+est_min = 5
+
+[kinds.test]
+machine = "local"
+mem_gb = 4
+cpu = 4
+cpu_min = 2
+prio = 50
+est_min = 10
+
+[kinds.python]
+machine = "local"
+mem_gb = 2
+cpu = 1
+prio = 50
+est_min = 10
+
+[kinds.ffmpeg]
+machine = "local"
+mem_gb = 3
+cpu = 4
+cpu_min = 2
+prio = 50
+est_min = 10
+
+[kinds.render-gpu]
+machine = "auto"
+mem_gb = 6
+cpu = 2
+gpu = "any"
+vram_gb = 4
+prio = 50
+est_min = 20
+
+[kinds.ml-gpu]
+machine = "auto"
+mem_gb = 12
+gpu = "any"
+vram_gb = 8
+prio = 50
+est_min = 60
+
+[kinds.agent]                 # a Claude Code / Codex lane (type claude|codex adds the lane automatically)
+machine = "auto"
+mem_gb = 4
+prio = 50
+est_min = 90
+
+[kinds.script]
+machine = "local"
+mem_gb = 2
+prio = 50
+est_min = 10

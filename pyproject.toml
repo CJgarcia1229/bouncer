@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bouncer-broker"
+dynamic = ["version"]
+description = "A compute broker for machines shared by AI coding agents: leases, a fair queue, holds, a GUI, MCP and hooks."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Bouncer contributors" }]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Topic :: System :: Distributed Computing",
+]
+dependencies = []
+
+[project.scripts]
+bouncer = "bouncer.cli:entry"
+bouncerd = "bouncer.cli:daemon_entry"
+bouncer-hook = "bouncer.cli:hook_entry"
+
+[tool.setuptools.dynamic]
+version = { attr = "bouncer.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["bouncer*"]
+
+[tool.setuptools.package-data]
+bouncer = ["web/static/*", "skills/**/*", "data/*"]

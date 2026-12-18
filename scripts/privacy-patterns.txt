@@ -1,0 +1,6 @@
+# generic leaks: real home paths and private-network addresses
+/home/[a-z0-9_-]+/(projects|\.t3|\.claude)
+\b10\.0\.0\.[0-9]+\b
+\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+\b
+\.ts\.net\b
+@gmail\.com
